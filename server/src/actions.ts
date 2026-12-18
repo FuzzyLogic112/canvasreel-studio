@@ -1,3 +1,5 @@
+import { inputFingerprint, parseSettings } from "./fingerprint";
+export { inputFingerprint } from "./fingerprint";
 import { defineAction, z, type ActionsModule, type Ctx } from "./define";
 import { asc, desc, eq, inArray } from "drizzle-orm";
 import * as schema from "./schema";
@@ -41,20 +43,6 @@ async function nodeToOut(ctx: Ctx, n: NodeRow): Promise<z.infer<typeof nodeOut>>
 async function touchProject(ctx: Ctx, projectId: number) {
   await ctx.db<typeof schema>().update(schema.projects)
     .set({ updatedAt: new Date() }).where(eq(schema.projects.id, projectId));
-}
-
-function parseSettings(s: string): Record<string, string> {
-  try {
-    const v = JSON.parse(s) as unknown;
-    if (v && typeof v === "object") {
-      const out: Record<string, string> = {};
-      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-        if (typeof val === "string" || typeof val === "number") out[k] = String(val);
-      }
-      return out;
-    }
-  } catch { /* ignore */ }
-  return {};
 }
 
 /** 记录一个结果版本（take）；同 blob/同文本不重复记。 */
@@ -102,33 +90,6 @@ async function maybeDeleteBlob(ctx: Ctx, key: string | null) {
   const as = await db.select({ id: schema.assets.id }).from(schema.assets).where(eq(schema.assets.blobKey, key));
   if (as.length > 0) return;
   await ctx.blobs.delete(key).catch(() => undefined);
-}
-
-const FINGERPRINT_SETTING_KEYS = ["aspect", "duration", "style", "camera", "negative", "seed", "seedLocked", "bypass", "kind"];
-export function inputFingerprint(
-  node: Pick<NodeRow, "type" | "prompt" | "settings">,
-  upstream: { role: EdgeRole; node: NodeRow }[],
-): string {
-  const pick = (raw: string) => {
-    const st = parseSettings(raw);
-    return FINGERPRINT_SETTING_KEYS.map((k) => `${k}=${st[k] ?? ""}`).join("|");
-  };
-  const payload = [
-    node.type, node.prompt.trim(), pick(node.settings),
-    ...upstream
-      .slice()
-      .sort((a, b) => `${a.role}:${a.node.id}`.localeCompare(`${b.role}:${b.node.id}`))
-      .map(({ role, node: up }) => [
-        role, up.type, up.content.trim(), up.prompt.trim(), up.blobKey ?? "",
-        parseSettings(up.settings).activeTakeId ?? "", pick(up.settings),
-      ].join(":")),
-  ].join("\n");
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < payload.length; i++) {
-    hash ^= payload.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `fp-${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 function withSettings(raw: string, patch: Record<string, string>): string {

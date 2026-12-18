@@ -1,3 +1,4 @@
+import { inputFingerprint, parseSettings } from "../../server/src/fingerprint";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,9 +39,9 @@ const TYPE_META: Record<NodeType, { label: string; color: string; icon: typeof T
 };
 const ROLE_META: Record<EdgeRole, { label: string; color: string; hint: string }> = {
   prompt: { label: "提示词", color: "#c9b458", hint: "上游文字拼进生成提示词" },
-  first_frame: { label: "首帧", color: "#4cc2ff", hint: "视频以这张图为开场画面" },
-  last_frame: { label: "尾帧", color: "#38bdf8", hint: "视频收束到这张图的画面" },
-  character: { label: "角色参考", color: "#f472b6", hint: "保持人物长相与服装一致" },
+  first_frame: { label: "首帧", color: "#4cc2ff", hint: "开场构图参考，默认传递文字描述" },
+  last_frame: { label: "尾帧", color: "#38bdf8", hint: "结束构图参考，默认传递文字描述" },
+  character: { label: "角色参考", color: "#f472b6", hint: "提供外观和服装参考，不保证一致" },
   style: { label: "风格参考", color: "#34d399", hint: "保持画风、色调与光影" },
   soundtrack: { label: "音轨", color: "#b18cff", hint: "作为镜头旁白/配乐" },
   reference: { label: "参考", color: "#94a3b8", hint: "画面元素参考" },
@@ -74,46 +75,12 @@ const REFERENCE_LINKS: { name: string; note: string; url: string }[] = [
   { name: "InvokeAI Workflows", note: "兼容端口、拖线到空白建节点、撤销/重做、工作流导入导出", url: "https://invoke.ai/workflows/" },
 ];
 
-function parseSettings(s: string): Record<string, string> {
-  try {
-    const v = JSON.parse(s) as Record<string, unknown>;
-    const out: Record<string, string> = {};
-    for (const [k, val] of Object.entries(v)) if (typeof val === "string") out[k] = val;
-    return out;
-  } catch { return {}; }
-}
-
-
 const ASSET_KIND_LABEL: Record<string, string> = {
   character: "角色", style: "风格", scene: "场景", product: "产品", voice: "声音", reference: "参考",
 };
 const TRANSITION_LABEL: Record<ComposeTransition, string> = {
   cut: "硬切", fade: "交叉淡化", black: "淡入淡出黑场", slide: "滑动", zoom: "缩放溶解",
 };
-const FINGERPRINT_SETTING_KEYS = ["aspect", "duration", "style", "camera", "negative", "seed", "seedLocked", "bypass", "kind"];
-
-function inputFingerprint(node: CanvasNode, upstream: { role: EdgeRole; node: CanvasNode }[]): string {
-  const pick = (raw: string) => {
-    const st = parseSettings(raw);
-    return FINGERPRINT_SETTING_KEYS.map((k) => `${k}=${st[k] ?? ""}`).join("|");
-  };
-  const payload = [
-    node.type, node.prompt.trim(), pick(node.settings),
-    ...upstream.slice()
-      .sort((a, b) => `${a.role}:${a.node.id}`.localeCompare(`${b.role}:${b.node.id}`))
-      .map(({ role, node: up }) => [
-        role, up.type, up.content.trim(), up.prompt.trim(), up.blobKey ?? "",
-        parseSettings(up.settings).activeTakeId ?? "", pick(up.settings),
-      ].join(":")),
-  ].join("\n");
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < payload.length; i++) {
-    hash ^= payload.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `fp-${(hash >>> 0).toString(16).padStart(8, "0")}`;
-}
-
 function activeTakeOf(node: CanvasNode, takes: Take[]): Take | null {
   const own = takes.filter((t) => t.nodeId === node.id);
   const activeId = Number(parseSettings(node.settings).activeTakeId);
@@ -187,6 +154,7 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 function estimateGeneration(node: CanvasNode): string {
+  if (window.canvasDemo) return "案例回放 · 不扣费";
   if (node.type === "video") return "约 1 次调用 · 预计 2–5 分钟";
   if (node.type === "audio") return "约 1 次调用 · 预计 1–3 分钟";
   if (node.type === "image") return "约 1 次调用 · 预计 20–60 秒";
@@ -305,6 +273,7 @@ async function mediaToReference(url: string, type: NodeType): Promise<{ dataBase
 export function App() {
   const queryClient = useQueryClient();
   const [projectId, setProjectId] = useState<number | undefined>(() => {
+    if (window.canvasDemo) return undefined;
     const v = Number(localStorage.getItem("canvas-project-id"));
     return Number.isFinite(v) && v > 0 ? v : undefined;
   });
@@ -332,7 +301,7 @@ export function App() {
   const [preflight, setPreflight] = useState<{ ids: number[]; label: string } | null>(null);
   const [chainFailure, setChainFailure] = useState<{ nodeId: number; title: string; message: string; remainingIds: number[] } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [onboarding, setOnboarding] = useState(() => localStorage.getItem("canvas-onboarding-v2") !== "done");
+  const [onboarding, setOnboarding] = useState(() => !window.canvasDemo && localStorage.getItem("canvas-onboarding-v2") !== "done");
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
   const [hideEdges, setHideEdges] = useState(false);
   const [markFilter, setMarkFilter] = useState("");
@@ -423,7 +392,7 @@ export function App() {
     if (!rect) return;
     const ns = data.nodes;
     const minX = Math.min(...ns.map((n) => n.x)), minY = Math.min(...ns.map((n) => n.y));
-    const maxX = Math.max(...ns.map((n) => n.x + n.w)), maxY = Math.max(...ns.map((n) => n.y + 300));
+    const maxX = Math.max(...ns.map((n) => n.x + n.w)), maxY = Math.max(...ns.map((n) => n.y + (window.canvasDemo ? 525 : 300)));
     const k = Math.min(1, Math.max(0.18, Math.min(rect.width / (maxX - minX + 90), rect.height / (maxY - minY + 90))));
     setView({ k, x: (rect.width - (maxX - minX) * k) / 2 - minX * k, y: Math.max(16, (rect.height - (maxY - minY) * k) / 2 - minY * k) });
   }, [data]);
@@ -1490,6 +1459,12 @@ export function App() {
 
   return (
     <div className="flex h-[100dvh] flex-col bg-[var(--bg)] text-[var(--text)]">
+      {window.canvasDemo && <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[#29241d] px-3 py-2 text-xs text-[#ffe0a8]">
+        <strong className="shrink-0">案例演示</strong>
+        <span className="min-w-0 flex-1">生成回放 · 刷新重置<span className="hidden sm:inline"> · 可编辑、上传与合成，离开前请导出</span></span>
+        <a className="shrink-0 rounded-full bg-[#ffbf59] px-3 py-1 font-semibold text-[#211504]" href="./film/paper-boat.mp4" target="_blank" rel="noreferrer">▶ 成片 15s</a>
+        <a className="hidden sm:inline" href="https://github.com/FuzzyLogic112/canvasreel-studio" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>}
       <header className="pt-safe z-30 flex min-w-0 items-center gap-0.5 border-b border-[var(--border)] bg-[var(--surface)] px-1 py-2 sm:gap-1 sm:px-2">
         <button type="button" aria-label="项目画廊" onClick={() => setPanel(panel === "projects" ? null : "projects")}
           className="flex min-w-0 max-w-[30vw] shrink items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-[var(--canvas)] sm:max-w-[26vw]">
@@ -1497,7 +1472,7 @@ export function App() {
           <span className="min-w-0">
             <span className="font-display block truncate text-base font-semibold leading-5">{data.project.title}</span>
             <span className="hidden truncate text-[11px] leading-4 text-[var(--dim)] sm:block" role="status">
-              {saveState === "saving" ? "保存中…" : `已自动保存 ${new Date(data.project.updatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`}
+              {window.canvasDemo ? "临时编辑 · 未写入服务器" : saveState === "saving" ? "保存中…" : `已自动保存 ${new Date(data.project.updatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`}
               {staleIds.size ? ` · ${staleIds.size} 个已过期` : ""}
             </span>
           </span>
@@ -2637,7 +2612,7 @@ function PreflightModal(props: {
             <h2 className="font-display text-lg font-semibold">{props.label}</h2>
             <p className="mt-1 text-sm leading-6 text-[var(--dim)]">
               将生成 {props.plan.todo.length} 个，缓存跳过 {props.plan.cached.length} 个；
-              预计调用约 {props.plan.calls} 次，串行约 {Math.ceil(props.plan.seconds / 60)} 分钟。
+              {window.canvasDemo ? "仅回放样例素材，不调用模型或扣费。" : <>预计调用约 {props.plan.calls} 次，串行约 {Math.ceil(props.plan.seconds / 60)} 分钟。</>}
             </p>
           </div>
           <button type="button" aria-label="关闭预检" onClick={props.onClose} className="rounded-lg p-2 hover:bg-[var(--canvas)]"><X size={18} /></button>
@@ -4358,15 +4333,15 @@ function ComposePanel(props: {
   const pending = props.shots.filter((n) => !n.mediaUrl);
   const supported = useMemo(() => composeSupported(), []);
   const [presetId, setPresetId] = useState("custom");
-  const [targetMode, setTargetMode] = useState<"15" | "30" | "60" | "custom" | "original">("30");
+  const [targetMode, setTargetMode] = useState<"15" | "30" | "60" | "custom" | "original">(window.canvasDemo ? "15" : "30");
   const [customSeconds, setCustomSeconds] = useState("30");
   const [aspect, setAspect] = useState<ComposeAspect>(() => {
     const a = playable[0] ? parseSettings(playable[0].settings).aspect : "";
     return a === "9:16" || a === "1:1" || a === "3:4" || a === "4:5" ? a : "16:9";
   });
-  const [resolution, setResolution] = useState<"720" | "1080">("1080");
+  const [resolution, setResolution] = useState<"720" | "1080">(window.canvasDemo ? "720" : "1080");
   const [fade, setFade] = useState(0.5);
-  const [globalTransition, setGlobalTransition] = useState<ComposeTransition>("fade");
+  const [globalTransition, setGlobalTransition] = useState<ComposeTransition>(window.canvasDemo ? "cut" : "fade");
   const [burnSubtitles, setBurnSubtitles] = useState(true);
   const [includeSoundtrack, setIncludeSoundtrack] = useState(true);
   const [soundtrackVolume, setSoundtrackVolume] = useState(0.85);

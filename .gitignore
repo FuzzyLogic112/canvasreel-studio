@@ -1,5 +1,6 @@
 node_modules/
 client/dist/
+client/demo-dist/
 data/
 .env
 .env.*
@@ -8,3 +9,6 @@ data/
 *.db-wal
 *.db-shm
 .DS_Store
+
+__pycache__/
+*.pyc

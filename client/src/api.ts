@@ -17,6 +17,7 @@ export type ApiResponse<T, K extends keyof T> = T[K] extends (...a: any[]) => an
   : never;
 
 async function call(action: string, args: unknown): Promise<unknown> {
+  if (window.canvasDemo) return window.canvasDemo(action, args);
   const res = await fetch("/api/actions", {
     method: "POST",
     headers: { "content-type": "application/json" },

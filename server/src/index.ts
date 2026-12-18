@@ -67,6 +67,7 @@ function authorized(req: Request): boolean {
 const distDir = join(root, "client", "dist");
 
 const server = Bun.serve({
+  hostname: process.env.HOST || "127.0.0.1",
   port,
   maxRequestBodySize: 128 * 1024 * 1024,
   async fetch(req) {
@@ -95,7 +96,7 @@ const server = Bun.serve({
       const def = (body.action ? Actions[body.action as keyof typeof Actions] : undefined) as
         | ActionDef<z.ZodTypeAny, z.ZodTypeAny>
         | undefined;
-      if (!def) return Response.json({ error: `未知动作：${body.action ?? ""}` }, { status: 404 });
+      if (!def || !Object.hasOwn(Actions, body.action!) || body.action === "saveGenerationResult") return Response.json({ error: `未知动作：${body.action ?? ""}` }, { status: 404 });
       try {
         const args = def.request.parse(body.args ?? {});
         const result = await def.handler(ctx, args);

@@ -2,12 +2,13 @@
 
 感谢你愿意改进这个项目。先说清几条边界，能省很多返工：
 
-## 开发环境
+## 开发环境（Bun 1.4.5）
 
 ```bash
-bun install
+bun install --frozen-lockfile
 cp .env.example .env
-bun run build
+bun run test
+bun run build:demo
 bun run start        # http://localhost:3000
 bun run typecheck    # 提交前必须通过（strict + noUncheckedIndexedAccess）
 ```

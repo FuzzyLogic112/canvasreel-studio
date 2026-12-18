@@ -13,8 +13,4 @@
 
 ## 报告漏洞
 
-发现安全问题请私下联系仓库维护者 FuzzyLogic112，不要先公开 issue。
-仓库发布后将启用 GitHub 私密漏洞报告（Private vulnerability reporting）
-作为正式渠道；在启用前，正式联系方式仍待发布时确认。报告请包含复现
-步骤与影响范围；我们会在确认后尽快修复并在发布说明中致谢
-（除非你希望匿名）。
+请通过 [GitHub 私密漏洞报告](https://github.com/FuzzyLogic112/canvasreel-studio/security/advisories/new) 提交复现步骤和影响范围。请勿在公开 issue 中粘贴令牌、密钥或私有素材。

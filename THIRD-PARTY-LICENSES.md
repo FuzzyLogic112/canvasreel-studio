@@ -31,3 +31,8 @@
 
 本项目未包含任何商业产品的界面素材、字体、图标包或商标资产；
 界面图标全部来自 lucide-react（ISC）。
+
+## 静态演示构建
+
+- sql.js 1.13.0（MIT），演示站随附 sql-license.txt。
+- @types/sql.js 1.4.9（MIT），仅构建时使用。
