@@ -391,6 +391,15 @@ export function App() {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const ns = data.nodes;
+    // Phones open on the middle shot. The fit control still shows the whole graph.
+    if (window.canvasDemo && rect.width < 640 && data.project.id === 1) {
+      const focus = ns.find(n => n.type === "video" && n.shotOrder === 1);
+      if (focus) {
+        const k = Math.min(1, (rect.width - 88) / focus.w, (rect.height - 108) / 480);
+        setView({ k, x: 64 - focus.x*k, y: Math.max(12, (rect.height - 480*k)/2) - focus.y*k });
+        return;
+      }
+    }
     const minX = Math.min(...ns.map((n) => n.x)), minY = Math.min(...ns.map((n) => n.y));
     const maxX = Math.max(...ns.map((n) => n.x + n.w)), maxY = Math.max(...ns.map((n) => n.y + (window.canvasDemo ? 525 : 300)));
     const k = Math.min(1, Math.max(0.18, Math.min(rect.width / (maxX - minX + 90), rect.height / (maxY - minY + 90))));
@@ -475,7 +484,7 @@ export function App() {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect || nodes.length === 0) { setView({ x: 40, y: 30, k: 1 }); return; }
     const minX = Math.min(...nodes.map((n) => n.x)), minY = Math.min(...nodes.map((n) => n.y));
-    const maxX = Math.max(...nodes.map((n) => n.x + n.w)), maxY = Math.max(...nodes.map((n) => n.y + 280));
+    const maxX = Math.max(...nodes.map((n) => n.x + n.w)), maxY = Math.max(...nodes.map((n) => n.y + (window.canvasDemo ? 525 : 280)));
     const k = Math.min(1.4, Math.max(0.15, Math.min(rect.width / (maxX - minX + 120), rect.height / (maxY - minY + 120))));
     setView({ k, x: (rect.width - (maxX - minX) * k) / 2 - minX * k, y: (rect.height - (maxY - minY) * k) / 2 - minY * k });
   }, [nodes]);
@@ -1462,6 +1471,7 @@ export function App() {
       {window.canvasDemo && <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[#29241d] px-3 py-2 text-xs text-[#ffe0a8]">
         <strong className="shrink-0">案例演示</strong>
         <span className="min-w-0 flex-1">生成回放 · 刷新重置<span className="hidden sm:inline"> · 可编辑、上传与合成，离开前请导出</span></span>
+        <button type="button" className="shrink-0 underline md:hidden" onClick={()=>setPanel("timeline")}>时间线</button>
         <a className="shrink-0 rounded-full bg-[#ffbf59] px-3 py-1 font-semibold text-[#211504]" href="./film/paper-boat.mp4" target="_blank" rel="noreferrer">▶ 成片 15s</a>
         <a className="hidden sm:inline" href="https://github.com/FuzzyLogic112/canvasreel-studio" target="_blank" rel="noreferrer">GitHub ↗</a>
       </div>}

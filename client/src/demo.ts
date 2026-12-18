@@ -48,7 +48,7 @@ async function boot(){
     if(!i)await db.insert(tables.edges).values({projectId,fromId:music,toId:video,role:"soundtrack"});
   }
   const files=new Map<string,string>();
-  let frame=0;
+  let frame=1;
   const ctx:Ctx={
     slug:"demo",db:()=>db,invalidateQueries(){},
     blobs:{
