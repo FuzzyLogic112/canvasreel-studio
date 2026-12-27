@@ -104,28 +104,32 @@ export function planSegments(
   const transitions = shots.map((s, i) => i === 0 ? 0 : Math.max(0, Math.min(2, s.transitionSeconds ?? fade)));
   let segments: number[];
   if (targetSeconds === null) {
-    segments = shots.map((s, i) =>
-      i < n - 1 ? Math.max(0.8, (effective[i] ?? s.sourceSeconds) - (transitions[i + 1] ?? 0))
-        : Math.max(0.8, effective[i] ?? s.sourceSeconds));
+    // Work backwards so each outgoing overlap uses the actual incoming length.
+    segments = effective.slice();
+    for (let i = n - 1; i >= 0; i--) {
+      const length = Math.max(0.8, (effective[i] ?? 0) - (transitions[i + 1] ?? 0));
+      segments[i] = length;
+      transitions[i] = Math.min(length, transitions[i] ?? 0);
+    }
   } else {
     const target = Math.max(1, targetSeconds);
-    const sum = effective.reduce((a, v) => a + Math.max(0.1, v), 0);
-    segments = effective.map((v) => (target * Math.max(0.1, v)) / sum);
-    // 单镜最短 0.8 秒，不够的从长镜头里匀
-    for (let iter = 0; iter < 8; iter++) {
-      const short = segments.map((v, i) => (v < 0.8 ? i : -1)).filter((i) => i >= 0);
-      if (short.length === 0 || short.length === n) break;
-      let deficit = 0;
-      for (const i of short) { deficit += 0.8 - (segments[i] ?? 0); segments[i] = 0.8; }
-      const longTotal = segments.reduce((a, v, i) => (short.includes(i) ? a : a + v), 0);
-      if (longTotal <= 0) break;
-      segments = segments.map((v, i) =>
-        short.includes(i) ? v : Math.max(0.8, v - (deficit * v) / longTotal));
+    const minimum = Math.min(0.8, target / n);
+    segments = effective.map(() => minimum);
+    if (target > n * minimum) {
+      // Reserve the shortest shots first, then scale the remaining weights together.
+      let budget = target;
+      let weight = effective.reduce((sum, v) => sum + v, 0);
+      const order = effective.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+      for (const { v, i } of order) {
+        const length = Math.max(minimum, budget * v / weight);
+        segments[i] = length;
+        budget -= length;
+        weight -= v;
+      }
     }
-    const scaled = segments.reduce((a, v) => a + v, 0);
-    if (scaled > 0 && Math.abs(scaled - target) > 0.01) {
-      segments = segments.map((v) => (v * target) / scaled);
-    }
+    transitions.forEach((duration, i) => {
+      transitions[i] = Math.min(duration, segments[i] ?? 0);
+    });
   }
   const plan: SegmentPlan[] = shots.map((s, i) => {
     const seg = segments[i] ?? s.sourceSeconds;
